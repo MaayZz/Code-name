@@ -85,6 +85,9 @@ async function handlePlayerChange(payload) {
 
 function handleRoomChange(payload) {
     const newData = payload.new;
+    const oldData = payload.old;
+
+    console.log('🔄 Room change detected:', { old: oldData, new: newData });
 
     // Update local state
     appState.gameState.currentTeam = newData.current_team;
@@ -94,46 +97,51 @@ function handleRoomChange(payload) {
 
     // Update UI based on current view
     if (appState.currentView === 'game') {
+        // Always update scores and turn display
         updateScoresDisplay();
         updateTurnDisplay();
+
+        // Re-render board if turn changed (important for duo mode visibility)
+        if (oldData && oldData.current_team !== newData.current_team) {
+            console.log('🔄 Turn changed, re-rendering board');
+            renderBoard();
+        }
 
         // Update end turn button state
         const canEndTurn = appState.currentPlayer.team === appState.gameState.currentTeam &&
             appState.currentPlayer.role === 'spymaster';
         document.getElementById('end-turn-btn').disabled = !canEndTurn;
 
-        // Check if game ended
         // Check if game ended (Status changed OR Score reached 0)
         if (appState.gameState.status !== 'finished') {
             if (newData.status === 'finished') {
                 // Game marked finished in DB
-                if (newData.red_score <= 0) endGame('red', 'complete', false);
-                else if (newData.blue_score <= 0) endGame('blue', 'complete', false);
-                else if (payload.new.status === 'finished') {
-                    // Fallback if specific winner logic missing but game ended (rare)
-                    // We might need to guess winner or just show generic end?
-                    // For now, assume score logic holds.
+                if (newData.red_score <= 0) {
+                    endGame('red', 'complete', false);
+                } else if (newData.blue_score <= 0) {
+                    endGame('blue', 'complete', false);
                 }
-            }
-            else if (newData.red_score <= 0) {
+            } else if (newData.red_score <= 0) {
                 // Red won by score (reactive update)
                 endGame('red', 'complete', false);
-            }
-            else if (newData.blue_score <= 0) {
+            } else if (newData.blue_score <= 0) {
                 // Blue won by score (reactive update)
                 endGame('blue', 'complete', false);
             }
         }
     } else if (appState.currentView === 'lobby' && newData.status === 'playing') {
         // Game started by another player
+        console.log('🎮 Game started by another player, loading board...');
         loadBoard().then(() => {
             showGameView();
         });
     }
 }
 
-function handleBoardChange(payload) {
+async function handleBoardChange(payload) {
     const newCard = payload.new;
+
+    console.log('🃏 Board change detected:', newCard);
 
     // Find card in local state
     const localCard = appState.gameState.board.find(c => c.position === newCard.position);
@@ -145,6 +153,24 @@ function handleBoardChange(payload) {
         // Render update
         if (appState.currentView === 'game') {
             renderBoard();
+
+            // Force refresh of room state to sync scores
+            const { data: roomData } = await supabaseClient
+                .from('codenames_rooms')
+                .select('red_score, blue_score, current_team, status')
+                .eq('id', appState.currentRoomId)
+                .single();
+
+            if (roomData) {
+                appState.gameState.redScore = roomData.red_score;
+                appState.gameState.blueScore = roomData.blue_score;
+                appState.gameState.currentTeam = roomData.current_team;
+                appState.gameState.status = roomData.status;
+
+                // Update displays
+                updateScoresDisplay();
+                updateTurnDisplay();
+            }
 
             // Check for game end conditions if it was an assassin reveal
             if (newCard.is_revealed && (newCard.color === 'black' || newCard.color === 'black_red' || newCard.color === 'black_blue')) {

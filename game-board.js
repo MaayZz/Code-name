@@ -4,20 +4,70 @@
 
 async function generateBoard() {
     try {
-        // Fetch 25 random words from library
-        const { data: words, error } = await supabaseClient
+        // Fetch words with categories
+        const { data: allWords, error } = await supabaseClient
             .from('codenames_library')
-            .select('word')
-            .limit(1000); // Get a large pool to randomize from
+            .select('word, category') // Select category too
+            .limit(1500);
 
         if (error) throw error;
 
-        // Shuffle and take 25
-        const shuffled = words.sort(() => 0.5 - Math.random());
-        const selectedWords = shuffled.slice(0, 25);
+        // Group by category
+        const byCategory = {};
+        allWords.forEach(item => {
+            const cat = item.category || 'general';
+            if (!byCategory[cat]) byCategory[cat] = [];
+            byCategory[cat].push(item.word);
+        });
 
-        // Determine which team starts (already set in room as 'red')
-        const startingTeam = appState.gameState.currentTeam;
+        // Select 25 words with logic: try to get pairs/triplets
+        let selectedWords = [];
+        const categories = Object.keys(byCategory).sort(() => 0.5 - Math.random()); // Shuffle categories
+
+        // First pass: take 2 words from each random category until we have enough or run out
+        for (const cat of categories) {
+            if (selectedWords.length >= 25) break;
+
+            const wordsInCat = byCategory[cat].sort(() => 0.5 - Math.random()); // Shuffle words in category
+            // Take 2 or 3 words if available
+            const countToTake = Math.min(wordsInCat.length, Math.random() < 0.3 ? 3 : 2);
+
+            selectedWords.push(...wordsInCat.slice(0, countToTake).map(w => ({ word: w, category: cat })));
+        }
+
+        // If not enough words (rare but possible), fill with random remaining words
+        if (selectedWords.length < 25) {
+            const usedWords = new Set(selectedWords.map(w => w.word));
+            const remainingWords = allWords
+                .filter(w => !usedWords.has(w.word))
+                .sort(() => 0.5 - Math.random());
+
+            selectedWords.push(...remainingWords.slice(0, 25 - selectedWords.length).map(w => ({ word: w.word, category: w.category })));
+        }
+
+        // Shuffle the final selection so categories aren't adjacent
+        selectedWords = selectedWords.slice(0, 25).sort(() => 0.5 - Math.random());
+
+        // Determine which team starts
+        // We use the room status we just updated in app.js or fetch it? 
+        // Actually generateBoard is called from app.js AFTER creating room or updating logic. 
+        // But appState.gameState.currentTeam might be old if we just randomized it in DB but didn't update local state yet.
+        // Wait, in app.js createRoom: we set appState.mode = room.mode. 
+        // We need to make sure we know who starts.
+        // For Standard mode: The starting team has 9 cards, the other 8.
+        // We should fetch the current room to be sure, OR rely on appState if it was updated.
+        // In app.js createRoom -> insert -> selects single -> updates appState.mode but NOT appState.gameState.currentTeam explicitly (it defaults to 'red').
+        // We MUST ensure appState.gameState.currentTeam matches the DB.
+
+        // Quick fetch to be safe, or pass as arg. Let's fetch to be robust.
+        const { data: roomData } = await supabaseClient
+            .from('codenames_rooms')
+            .select('current_team')
+            .eq('id', appState.currentRoomId)
+            .single();
+
+        const startingTeam = roomData ? roomData.current_team : 'red';
+        appState.gameState.currentTeam = startingTeam; // Sync local
 
         let cardTypes;
 
@@ -33,9 +83,13 @@ async function generateBoard() {
             ];
         } else {
             // STANDARD MODE DISTRIBUTION
+            // Starting team gets 9 cards, other gets 8.
+            const redCount = startingTeam === 'red' ? 9 : 8;
+            const blueCount = startingTeam === 'blue' ? 9 : 8;
+
             cardTypes = [
-                ...Array(startingTeam === 'red' ? 9 : 8).fill('red'),
-                ...Array(startingTeam === 'blue' ? 9 : 8).fill('blue'),
+                ...Array(redCount).fill('red'),
+                ...Array(blueCount).fill('blue'),
                 'black',
                 ...Array(7).fill('neutral')
             ];
@@ -107,6 +161,9 @@ function renderBoard() {
 
     const isSpymaster = appState.currentPlayer.role === 'spymaster';
 
+    // DEBUG: Log what mode we're in and player info
+    console.log('🎨 Rendering board - Mode:', appState.mode, 'Role:', appState.currentPlayer.role, 'Team:', appState.currentPlayer.team);
+
     appState.gameState.board.forEach((card, index) => {
         const cardElement = document.createElement('div');
         cardElement.className = 'card-item';
@@ -120,6 +177,11 @@ function renderBoard() {
                 // In Duo mode, you only see YOUR team's cards (which you want the other person to guess)
                 // You should NOT see the other team's cards (which you will be guessing)
                 const myTeam = appState.currentPlayer.team;
+
+                // DEBUG: Log card type and team
+                if (index === 0) {
+                    console.log('🔍 DUO Mode - My Team:', myTeam, 'Sample card type:', card.type);
+                }
 
                 if (cssType === myTeam) {
                     // See my own color
@@ -168,6 +230,9 @@ async function handleCardClick(cardIndex) {
     // Don't allow clicking revealed cards
     if (card.revealed) return;
 
+    // DEBUG: Log click attempt
+    console.log('🖱️ Card click - Mode:', appState.mode, 'Current turn:', appState.gameState.currentTeam, 'Player team:', appState.currentPlayer.team, 'Player role:', appState.currentPlayer.role);
+
     // VALIDATION LOGIC DEPENDING ON MODE
     if (appState.mode === 'duo') {
         // DUO MODE: 
@@ -175,15 +240,26 @@ async function handleCardClick(cardIndex) {
         // If it's Blue Team's turn -> Blue Spymaster gave clue -> Red Spymaster guesses (clicks)
 
         // 1. Must be a Spymaster
-        if (appState.currentPlayer.role !== 'spymaster') return;
+        if (appState.currentPlayer.role !== 'spymaster') {
+            console.log('❌ Click rejected: not a spymaster');
+            return;
+        }
 
         // 2. Must be the OPPOSITE team of the current turn
         if (appState.gameState.currentTeam === 'red') {
-            if (appState.currentPlayer.team !== 'blue') return;
+            if (appState.currentPlayer.team !== 'blue') {
+                console.log('❌ Click rejected: Red turn, but player is not Blue');
+                return;
+            }
         } else {
             // current team is blue
-            if (appState.currentPlayer.team !== 'red') return;
+            if (appState.currentPlayer.team !== 'red') {
+                console.log('❌ Click rejected: Blue turn, but player is not Red');
+                return;
+            }
         }
+
+        console.log('✅ Click validated for Duo mode');
 
     } else {
         // STANDARD MODE:

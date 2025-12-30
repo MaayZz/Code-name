@@ -572,22 +572,30 @@ h3 {
     align-items: center;
     justify-content: center;
     text-align: center;
-    padding: var(--spacing-md);
+    padding: var(--spacing-xs);
+    /* Reduced padding */
     font-weight: 700;
-    font-size: 1rem;
+    font-size: clamp(0.6rem, 2.5vw, 1rem);
+    /* Dynamic font size */
     cursor: pointer;
     transition: all var(--transition-normal);
     border: 2px solid rgba(255, 255, 255, 0.1);
     position: relative;
     overflow: hidden;
+    word-break: break-word;
+    /* Allow breaking for very long words */
+    hyphens: auto;
+    line-height: 1.2;
 }
 
+/* Hover Effects */
 .card-item:hover:not(.revealed) {
     transform: translateY(-4px);
-    box-shadow: var(--shadow-xl);
+    box-shadow: var(--shadow-lg);
     border-color: rgba(255, 255, 255, 0.3);
 }
 
+/* Spymaster View - Base Layer */
 .card-item.spymaster-view::before {
     content: '';
     position: absolute;
@@ -596,25 +604,37 @@ h3 {
     z-index: 0;
 }
 
-.card-item.spymaster-view.type-red::before {
-    background: var(--gradient-red);
+/* Spymaster View - Team Colors (Lighter for Unrevealed Cards) */
+.card-item.spymaster-view.type-red {
+    background: linear-gradient(135deg, rgba(239, 68, 68, 0.3) 0%, rgba(220, 38, 38, 0.3) 100%);
+    border-color: rgba(239, 68, 68, 0.5);
+    color: rgba(255, 255, 255, 0.9);
 }
 
-.card-item.spymaster-view.type-blue::before {
-    background: var(--gradient-blue);
+.card-item.spymaster-view.type-blue {
+    background: linear-gradient(135deg, rgba(59, 130, 246, 0.3) 0%, rgba(37, 99, 235, 0.3) 100%);
+    border-color: rgba(59, 130, 246, 0.5);
+    color: rgba(255, 255, 255, 0.9);
 }
 
-.card-item.spymaster-view.type-neutral::before {
-    background: var(--color-neutral);
+.card-item.spymaster-view.type-neutral {
+    background: rgba(107, 114, 128, 0.3);
+    border-color: rgba(107, 114, 128, 0.5);
+    color: rgba(255, 255, 255, 0.7);
 }
 
-.card-item.spymaster-view.type-assassin::before {
-    background: var(--color-assassin);
+.card-item.spymaster-view.type-assassin {
+    background: rgba(24, 24, 27, 0.4);
+    border-color: rgba(254, 240, 138, 0.5);
+    color: rgba(254, 240, 138, 0.8);
 }
 
 .card-item .word {
     position: relative;
     z-index: 1;
+    width: 100%;
+    /* Ensure text takes width */
+    max-width: 100%;
 }
 
 .card-item.revealed {

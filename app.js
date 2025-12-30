@@ -102,9 +102,9 @@ async function createRoom() {
             .insert({
                 code: roomCode,
                 mode: mode,
-                current_team: 'red',
+                current_team: Math.random() < 0.5 ? 'red' : 'blue',
                 red_score: 9,
-                blue_score: mode === 'duo' ? 9 : 8, // Duo: 9 cartes chacun, Standard: 8 pour l'équipe qui ne commence pas
+                blue_score: mode === 'duo' ? 9 : 8, // Duo: 9 cartes chacun, Standard: 8/9 selon qui commence (ajusté après création si besoin)
                 status: 'lobby'
             })
             .select()
@@ -347,10 +347,19 @@ async function startGame() {
     try {
         showLoading(true);
 
-        // Generate board
+        // Create room in database first to get the ID, but we do that in createRoom
+        // Here we just update status
+
+        // 1. Clear any existing board (prevent duplicates/race conditions)
+        await supabaseClient
+            .from('codenames_board')
+            .delete()
+            .eq('room_id', appState.currentRoomId);
+
+        // 2. Generate board
         await generateBoard();
 
-        // Update room status
+        // 3. Update room status
         const { error } = await supabaseClient
             .from('codenames_rooms')
             .update({ status: 'playing' })
@@ -498,6 +507,81 @@ function initializeApp() {
 
     // Initial role button listeners
     attachRoleButtonListeners();
+
+    // Auto-refresh when coming back to tab
+    document.addEventListener('visibilitychange', async () => {
+        if (document.visibilityState === 'visible' && appState.currentRoomId) {
+            console.log('🔄 Tab visible, refreshing state...');
+
+            // Re-fetch room status
+            const { data: room } = await supabaseClient
+                .from('codenames_rooms')
+                .select('*')
+                .eq('id', appState.currentRoomId)
+                .single();
+
+            if (room) {
+                appState.gameState.currentTeam = room.current_team;
+                appState.gameState.redScore = room.red_score;
+                appState.gameState.blueScore = room.blue_score;
+                appState.gameState.status = room.status;
+                appState.mode = room.mode || 'standard';
+
+                // If game started while away
+                if (appState.currentView === 'lobby' && room.status === 'playing') {
+                    await loadBoard();
+                    showGameView();
+                } else if (appState.currentView === 'game') {
+                    // Refresh board state (in case reveals happened)
+                    await loadBoard();
+                    updateScoresDisplay();
+                    updateTurnDisplay();
+
+                    // Force re-render to update spymaster view if needed
+                    renderBoard();
+                }
+
+                // Refresh players (in case online status changed or new players)
+                if (appState.currentView === 'lobby') {
+                    await loadPlayers();
+                }
+            }
+        }
+    });
+
+    // Periodic backup polling to catch missed realtime events
+    setInterval(async () => {
+        // Only poll if we're in an active game
+        if (appState.currentRoomId && appState.currentView === 'game' && document.visibilityState === 'visible') {
+            const { data: room } = await supabaseClient
+                .from('codenames_rooms')
+                .select('red_score, blue_score, current_team, status')
+                .eq('id', appState.currentRoomId)
+                .single();
+
+            if (room) {
+                // Check if anything changed
+                const changed =
+                    room.red_score !== appState.gameState.redScore ||
+                    room.blue_score !== appState.gameState.blueScore ||
+                    room.current_team !== appState.gameState.currentTeam ||
+                    room.status !== appState.gameState.status;
+
+                if (changed) {
+                    console.log('⚠️ State desync detected by polling, refreshing...');
+                    appState.gameState.redScore = room.red_score;
+                    appState.gameState.blueScore = room.blue_score;
+                    appState.gameState.currentTeam = room.current_team;
+                    appState.gameState.status = room.status;
+
+                    // Reload board to catch any missed card reveals
+                    await loadBoard();
+                    updateScoresDisplay();
+                    updateTurnDisplay();
+                }
+            }
+        }
+    }, 10000); // Poll every 10 seconds
 
     console.log('✅ Codenames app initialized');
 }
