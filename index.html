@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+    <!-- PWA Configuration -->
+    <meta name="theme-color" content="#1a1a2e">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Codenames">
+    <link rel="manifest" href="/manifest.json">
+
+    <!-- SEO -->
+    <meta name="description"
+        content="Jouez à Codenames en ligne avec vos amis - Jeu d'espionnage multijoueur en temps réel">
+    <title>Codenames Multijoueur 🕵️</title>
+
+    <!-- Styles -->
+    <link rel="stylesheet" href="styles.css">
+
+    <!-- Supabase -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+
+<body>
+    <!-- HOME VIEW -->
+    <div id="home-view" class="view active">
+        <div class="container">
+            <header class="hero">
+                <h1 class="logo">🕵️ CODENAMES 🕵️‍♂️</h1>
+                <p class="tagline">Jeu d'espionnage multijoueur en temps réel</p>
+            </header>
+
+            <div class="card">
+                <div class="menu-section">
+                    <h2>Créer une partie</h2>
+                    <div class="mode-selector">
+                        <label>Mode de jeu :</label>
+                        <div class="mode-options">
+                            <input type="radio" id="mode-standard" name="game-mode" value="standard" checked>
+                            <label for="mode-standard" class="mode-btn">Standard</label>
+
+                            <input type="radio" id="mode-duo" name="game-mode" value="duo">
+                            <label for="mode-duo" class="mode-btn">Duo</label>
+                        </div>
+                    </div>
+                    <button id="create-room-btn" class="btn btn-primary">
+                        ➕ Nouvelle Partie
+                    </button>
+                </div>
+
+                <div class="divider">
+                    <span>OU</span>
+                </div>
+
+                <div class="menu-section">
+                    <h2>Rejoindre une partie</h2>
+                    <input type="text" id="room-code-input" class="input" placeholder="Code de la salle (4 lettres)"
+                        maxlength="4" autocomplete="off">
+                    <button id="join-room-btn" class="btn btn-secondary">
+                        🚪 Rejoindre
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- LOBBY VIEW -->
+    <div id="lobby-view" class="view">
+        <div class="container">
+            <header class="lobby-header">
+                <h1>🎮 Salle d'attente</h1>
+                <div class="room-code-display">
+                    Code: <span id="current-room-code" class="code-highlight">----</span>
+                </div>
+            </header>
+
+            <div class="lobby-content">
+                <!-- Player Name Input -->
+                <div class="card" id="name-selection" style="display: none;">
+                    <h2>Votre nom</h2>
+                    <input type="text" id="player-name-input" class="input" placeholder="Entrez votre nom"
+                        maxlength="20">
+                    <button id="set-name-btn" class="btn btn-primary">
+                        Confirmer
+                    </button>
+                </div>
+
+                <!-- Teams Display -->
+                <div class="teams-container">
+                    <!-- Red Team -->
+                    <div class="team-card team-red">
+                        <h2>🔴 Équipe Rouge</h2>
+                        <div class="players-grid">
+                            <div class="role-section">
+                                <h3>🕵️ Maître-Espion</h3>
+                                <div id="red-spymaster" class="player-slot">
+                                    <button class="join-role-btn" data-team="red" data-role="spymaster">
+                                        Devenir Maître-Espion
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="role-section">
+                                <h3>👥 Agents</h3>
+                                <div id="red-agents" class="agents-list">
+                                    <button class="join-role-btn" data-team="red" data-role="agent">
+                                        Rejoindre les Agents
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Blue Team -->
+                    <div class="team-card team-blue">
+                        <h2>🔵 Équipe Bleue</h2>
+                        <div class="players-grid">
+                            <div class="role-section">
+                                <h3>🕵️‍♂️ Maître-Espion</h3>
+                                <div id="blue-spymaster" class="player-slot">
+                                    <button class="join-role-btn" data-team="blue" data-role="spymaster">
+                                        Devenir Maître-Espion
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="role-section">
+                                <h3>👥 Agents</h3>
+                                <div id="blue-agents" class="agents-list">
+                                    <button class="join-role-btn" data-team="blue" data-role="agent">
+                                        Rejoindre les Agents
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="lobby-actions">
+                    <button id="start-game-btn" class="btn btn-primary btn-large" disabled>
+                        🎯 Démarrer la partie
+                    </button>
+                    <button id="leave-lobby-btn" class="btn btn-secondary">
+                        ← Quitter
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- GAME VIEW -->
+    <div id="game-view" class="view">
+        <div class="game-container">
+            <!-- Game Header -->
+            <header class="game-header">
+                <div class="game-info">
+                    <h1>🕵️ CODENAMES</h1>
+                    <div class="room-code-display-small">
+                        Code: <span id="game-room-code">----</span>
+                    </div>
+                </div>
+
+                <div class="scores">
+                    <div class="score score-red">
+                        <span class="score-label">🔴 Rouge</span>
+                        <span id="red-score" class="score-value">9</span>
+                    </div>
+                    <div class="score score-blue">
+                        <span class="score-label">🔵 Bleue</span>
+                        <span id="blue-score" class="score-value">8</span>
+                    </div>
+                </div>
+
+                <div class="turn-indicator">
+                    <div id="current-turn" class="turn-display">
+                        Tour: <span id="turn-team">Rouge</span>
+                    </div>
+                    <button id="end-turn-btn" class="btn btn-small" disabled>
+                        Fin de tour ⏭️
+                    </button>
+                </div>
+            </header>
+
+            <!-- Player Role Display -->
+            <div id="player-role-display" class="role-banner">
+                <span id="player-role-text">Vous êtes: Agent - Équipe Rouge</span>
+            </div>
+
+            <!-- Game Board -->
+            <div id="game-board" class="board">
+                <!-- Cards will be generated by JavaScript -->
+            </div>
+
+            <!-- Game Actions -->
+            <div class="game-actions">
+                <button id="leave-game-btn" class="btn btn-secondary">
+                    ← Quitter la partie
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Victory Modal -->
+    <div id="victory-modal" class="modal">
+        <div class="modal-content">
+            <h2 id="victory-title">🎉 Victoire !</h2>
+            <p id="victory-message">L'équipe Rouge a gagné !</p>
+            <button id="close-modal-btn" class="btn btn-primary">
+                Retour au lobby
+            </button>
+        </div>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loading" class="loading">
+        <div class="spinner"></div>
+        <p>Chargement...</p>
+    </div>
+
+    <!-- Scripts -->
+    <script src="realtime.js"></script>
+    <script src="game-state.js"></script>
+    <script src="game-board.js"></script>
+    <script src="app.js"></script>
+
+    <!-- Service Worker Registration -->
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/service-worker.js')
+                    .then(reg => console.log('✅ Service Worker enregistré'))
+                    .catch(err => console.log('❌ Service Worker erreur:', err));
+            });
+        }
+    </script>
+</body>
+
+</html>
